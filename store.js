@@ -3,6 +3,7 @@
 
   var KEY = "mini_arcade_state_v1";
   var BOW_PRICE = 300;
+  var SPEAR_PRICE = 500;
   var KILL_REWARD = 100;
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
@@ -69,7 +70,7 @@
     return skin.id;
   });
 
-  var state = { coins: 0, bow: false, kills: 0, skins: ["scout"], skin: "scout", run: null, updatedAt: 0 };
+  var state = { coins: 0, bow: false, spear: false, weapon: "sword", kills: 0, skins: ["scout"], skin: "scout", run: null, updatedAt: 0 };
   var listeners = [];
   var cloudTimer = null;
 
@@ -118,14 +119,26 @@
     return result;
   }
 
+  function cleanWeapon(raw, bow, spear) {
+    if (raw === "sword") return "sword";
+    if (raw === "spear" && spear) return "spear";
+    if (raw === "bow" && bow) return "bow";
+    if (bow) return "bow";
+    return "sword";
+  }
+
   function sanitize(raw) {
     if (!raw || typeof raw !== "object") return null;
     var skins = cleanSkinList(raw.skins);
     var skin = SKIN_IDS.indexOf(raw.skin) >= 0 ? raw.skin : "scout";
     if (skins.indexOf(skin) < 0) skin = "scout";
+    var bow = Boolean(raw.bow);
+    var spear = Boolean(raw.spear);
     return {
       coins: clampInt(raw.coins),
-      bow: Boolean(raw.bow),
+      bow: bow,
+      spear: spear,
+      weapon: cleanWeapon(raw.weapon, bow, spear),
       kills: clampInt(raw.kills),
       skins: skins,
       skin: skin,
@@ -146,6 +159,8 @@
     return {
       coins: state.coins,
       bow: state.bow,
+      spear: state.spear,
+      weapon: state.weapon,
       kills: state.kills,
       skins: state.skins.slice(),
       skin: state.skin,
@@ -168,9 +183,13 @@
     var base = (cloud.updatedAt || 0) >= (local.updatedAt || 0) ? cloud : local;
     var skins = cleanSkinList((local.skins || []).concat(cloud.skins || []));
     var skin = skins.indexOf(base.skin) >= 0 ? base.skin : "scout";
+    var bow = Boolean(local.bow || cloud.bow);
+    var spear = Boolean(local.spear || cloud.spear);
     return {
       coins: base.coins,
-      bow: Boolean(local.bow || cloud.bow),
+      bow: bow,
+      spear: spear,
+      weapon: cleanWeapon(base.weapon, bow, spear),
       kills: Math.max(local.kills || 0, cloud.kills || 0),
       skins: skins,
       skin: skin,
@@ -270,6 +289,7 @@
 
   window.GameStore = {
     BOW_PRICE: BOW_PRICE,
+    SPEAR_PRICE: SPEAR_PRICE,
     KILL_REWARD: KILL_REWARD,
     SKINS: SKINS,
     get: get,
@@ -278,6 +298,30 @@
     },
     hasBow: function () {
       return Boolean(state.bow);
+    },
+    hasSpear: function () {
+      return Boolean(state.spear);
+    },
+    getWeapon: function () {
+      return state.weapon;
+    },
+    equipWeapon: function (id) {
+      if (id === "sword") {
+        state.weapon = "sword";
+        persist(true);
+        return { ok: true };
+      }
+      if (id === "bow" && state.bow) {
+        state.weapon = "bow";
+        persist(true);
+        return { ok: true };
+      }
+      if (id === "spear" && state.spear) {
+        state.weapon = "spear";
+        persist(true);
+        return { ok: true };
+      }
+      return { ok: false, reason: "locked" };
     },
     hasSkin: function (id) {
       return state.skins.indexOf(id) >= 0;
@@ -299,6 +343,16 @@
       if (state.coins < BOW_PRICE) return { ok: false, reason: "coins" };
       state.coins -= BOW_PRICE;
       state.bow = true;
+      state.weapon = "bow";
+      persist(true);
+      return { ok: true };
+    },
+    buySpear: function () {
+      if (state.spear) return { ok: false, reason: "owned" };
+      if (state.coins < SPEAR_PRICE) return { ok: false, reason: "coins" };
+      state.coins -= SPEAR_PRICE;
+      state.spear = true;
+      state.weapon = "spear";
       persist(true);
       return { ok: true };
     },

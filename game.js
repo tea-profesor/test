@@ -18,6 +18,11 @@
   var bossBar = document.getElementById("bossBar");
   var bossHpValue = document.getElementById("bossHp");
   var bossFill = document.getElementById("bossFill");
+  var attackBtn = document.getElementById("attackBtn");
+  var attackIcon = document.getElementById("attackIcon");
+  var spearMeter = document.getElementById("spearMeter");
+  var spearMeterFill = document.getElementById("spearMeterFill");
+  var spearMeterText = document.getElementById("spearMeterText");
 
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
@@ -32,6 +37,12 @@
     damageCd: 0,
     bowKick: 0,
     bowEquipped: false,
+    spearEquipped: false,
+    spearHolding: false,
+    spearCharge: 0,
+    spearCooldown: 0,
+    spearPointer: null,
+    spearMeterKey: "",
     hintTimer: 0
   };
 
@@ -55,13 +66,20 @@
   var weaponBase = null;
   var swordGroup = null;
   var bowGroup = null;
+  var spearGroup = null;
   var weaponBowMaterial = null;
   var weaponStringMaterial = null;
+  var spearTipMaterial = null;
   var enemies = [];
   var effects = [];
   var arrows = [];
   var boss = null;
   var BOSS_MAX_HP = 1000;
+  var SPEAR_BASE_DAMAGE = 60;
+  var SPEAR_DAMAGE_PER_METER = 16;
+  var SPEAR_MAX_CHARGE = 16;
+  var SPEAR_RANGE = 4.8;
+  var SPEAR_BOSS_RANGE = 5.8;
   var runCleared = false;
 
   var tmpForward = null;
@@ -404,6 +422,7 @@
     weapon = new THREE.Group();
     swordGroup = new THREE.Group();
     bowGroup = new THREE.Group();
+    spearGroup = new THREE.Group();
 
     var bladeMaterial = new THREE.MeshStandardMaterial({
       color: 0xffd166,
@@ -481,10 +500,52 @@
     bowGroup.position.set(-0.34, -0.26, -0.62);
     bowGroup.rotation.set(-0.18, 0.24, -0.12);
     bowGroup.visible = false;
+
+    var spearShaftMaterial = new THREE.MeshStandardMaterial({
+      color: 0x4b2f1b,
+      roughness: 0.85
+    });
+    spearTipMaterial = new THREE.MeshStandardMaterial({
+      color: 0xdff8ff,
+      emissive: 0x2fd9ff,
+      emissiveIntensity: 0.7,
+      metalness: 0.85,
+      roughness: 0.22
+    });
+
+    var spearShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.024, 2.45, 8),
+      spearShaftMaterial
+    );
+    spearShaft.position.y = 0.98;
+    spearGroup.add(spearShaft);
+
+    var spearHead = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.42, 4), spearTipMaterial);
+    spearHead.position.y = 2.41;
+    spearHead.rotation.y = Math.PI / 4;
+    spearGroup.add(spearHead);
+
+    var spearCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.13, 8),
+      goldMaterial
+    );
+    spearCollar.position.y = 2.16;
+    spearGroup.add(spearCollar);
+
+    var spearButt = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), goldMaterial);
+    spearButt.position.y = -0.31;
+    spearButt.rotation.x = Math.PI;
+    spearGroup.add(spearButt);
+
+    spearGroup.position.set(0, -0.22, 0.18);
+    spearGroup.rotation.set(-Math.PI / 2 + 0.15, 0.02, 0.06);
+    spearGroup.visible = false;
+
     swordGroup.visible = true;
 
     weapon.add(swordGroup);
     weapon.add(bowGroup);
+    weapon.add(spearGroup);
 
     weapon.position.set(0.4, -0.42, -0.62);
     weapon.rotation.set(-0.35, -0.3, -0.42);
@@ -621,9 +682,32 @@
       event.preventDefault();
       jump();
     });
-    document.getElementById("attackBtn").addEventListener("pointerdown", function (event) {
-      event.preventDefault();
-      attack();
+
+    if (attackBtn) {
+      attackBtn.addEventListener("pointerdown", function (event) {
+        event.preventDefault();
+        if (state.spearEquipped) startSpearHold(event);
+        else attack();
+      });
+      attackBtn.addEventListener("pointerup", function (event) {
+        if (state.spearEquipped) releaseSpear(event);
+      });
+      attackBtn.addEventListener("pointercancel", function (event) {
+        if (state.spearEquipped) releaseSpear(event);
+      });
+      attackBtn.addEventListener("lostpointercapture", function (event) {
+        if (state.spearEquipped) releaseSpear(event);
+      });
+      attackBtn.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+      });
+    }
+
+    window.addEventListener("pointerup", function (event) {
+      if (state.spearEquipped) releaseSpear(event);
+    });
+    window.addEventListener("pointercancel", function (event) {
+      if (state.spearEquipped) releaseSpear(event);
     });
 
     window.addEventListener("resize", resize);
@@ -701,7 +785,7 @@
   }
 
   function attack() {
-    if (!state.running || state.attackT > 0) return;
+    if (!state.running || state.attackT > 0 || state.spearEquipped) return;
     if (state.bowEquipped) {
       shootArrow();
     } else {
@@ -745,6 +829,96 @@
     }
 
     if (hitAny) haptic("light");
+  }
+
+  function startSpearHold(event) {
+    if (!state.running || !state.spearEquipped || state.spearHolding) return;
+    if (state.spearCooldown > 0 || state.attackT > 0) return;
+    state.spearHolding = true;
+    state.spearCharge = 0;
+    state.spearPointer = event.pointerId;
+    try {
+      if (attackBtn) attackBtn.setPointerCapture(event.pointerId);
+    } catch (error) {}
+    haptic("light");
+    updateSpearMeter();
+  }
+
+  function releaseSpear(event) {
+    if (!state.spearEquipped || !state.spearHolding) return;
+    if (event && state.spearPointer !== null && event.pointerId !== state.spearPointer) return;
+    var charge = state.spearCharge;
+    state.spearHolding = false;
+    state.spearCharge = 0;
+    state.spearPointer = null;
+    updateSpearMeter();
+    if (!state.running) return;
+    spearStrike(charge);
+  }
+
+  function updateSpearMeter() {
+    if (!spearMeter) return;
+    if (!state.spearEquipped) {
+      spearMeter.hidden = true;
+      state.spearMeterKey = "";
+      return;
+    }
+
+    var charge = Math.min(state.spearCharge, SPEAR_MAX_CHARGE);
+    var damage = Math.round(SPEAR_BASE_DAMAGE + charge * SPEAR_DAMAGE_PER_METER);
+    var key = (state.spearHolding ? "1" : "0") + "|" + Math.floor(charge * 10) + "|" + damage;
+    if (state.spearMeterKey === key) return;
+    state.spearMeterKey = key;
+    spearMeter.hidden = false;
+    if (spearMeterFill) {
+      spearMeterFill.style.width = ((charge / SPEAR_MAX_CHARGE) * 100).toFixed(0) + "%";
+    }
+    if (spearMeterText) {
+      spearMeterText.textContent = state.spearHolding
+        ? "Урон: " + damage
+        : charge > 0
+          ? "Заряд: " + damage
+          : "Копьё · зажми и беги";
+    }
+  }
+
+  function spearStrike(charge) {
+    var capped = Math.min(charge, SPEAR_MAX_CHARGE);
+    var damage = Math.round(SPEAR_BASE_DAMAGE + capped * SPEAR_DAMAGE_PER_METER);
+    state.attackT = 0.3;
+    state.spearCooldown = 0.48;
+
+    tmpForward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    var origin = player.pos;
+    var hitAny = false;
+
+    enemies.forEach(function (enemy) {
+      if (!enemy.alive) return;
+      var dx = enemy.group.position.x - origin.x;
+      var dz = enemy.group.position.z - origin.z;
+      var distance = Math.sqrt(dx * dx + dz * dz);
+      if (distance > SPEAR_RANGE || distance < 0.01) return;
+      var dot = (dx / distance) * tmpForward.x + (dz / distance) * tmpForward.z;
+      if (dot < 0.28) return;
+      damageEnemy(enemy, damage);
+      hitAny = true;
+    });
+
+    if (boss && boss.alive) {
+      var bossDx = boss.group.position.x - origin.x;
+      var bossDz = boss.group.position.z - origin.z;
+      var bossDistance = Math.sqrt(bossDx * bossDx + bossDz * bossDz);
+      if (bossDistance < SPEAR_BOSS_RANGE && bossDistance > 0.01) {
+        var bossDot =
+          (bossDx / bossDistance) * tmpForward.x + (bossDz / bossDistance) * tmpForward.z;
+        if (bossDot > 0.22) {
+          damageBoss(damage);
+          hitAny = true;
+        }
+      }
+    }
+
+    haptic(hitAny ? "heavy" : "medium");
   }
 
   function makeArrow() {
@@ -1042,10 +1216,29 @@
 
   function applyLoadout(snapshot) {
     if (!weapon) return;
-    var bow = snapshot ? snapshot.bow : window.GameStore ? window.GameStore.hasBow() : false;
-    state.bowEquipped = Boolean(bow);
-    if (swordGroup) swordGroup.visible = !state.bowEquipped;
-    if (bowGroup) bowGroup.visible = state.bowEquipped;
+    var mode =
+      snapshot && snapshot.weapon
+        ? snapshot.weapon
+        : window.GameStore && window.GameStore.getWeapon
+          ? window.GameStore.getWeapon()
+          : "sword";
+    if (mode !== "bow" && mode !== "spear") mode = "sword";
+
+    state.bowEquipped = mode === "bow";
+    state.spearEquipped = mode === "spear";
+    if (!state.spearEquipped) {
+      state.spearHolding = false;
+      state.spearCharge = 0;
+      state.spearPointer = null;
+    }
+
+    if (swordGroup) swordGroup.visible = mode === "sword";
+    if (bowGroup) bowGroup.visible = mode === "bow";
+    if (spearGroup) spearGroup.visible = mode === "spear";
+    if (attackIcon) attackIcon.setAttribute("href", mode === "spear" ? "#i-spear" : "#i-attack");
+    if (attackBtn) attackBtn.setAttribute("aria-label", mode === "spear" ? "Удар копьём" : "Атака");
+    if (spearTipMaterial) spearTipMaterial.emissiveIntensity = 0.7;
+    updateSpearMeter();
 
     if (window.GameStore) {
       var skinId = snapshot ? snapshot.skin : window.GameStore.get().skin;
@@ -1149,8 +1342,21 @@
     }
 
     if (state.attackT > 0) state.attackT = Math.max(0, state.attackT - dt);
+    if (state.spearCooldown > 0) state.spearCooldown = Math.max(0, state.spearCooldown - dt);
 
-    if (state.bowEquipped) {
+    if (state.spearEquipped) {
+      var thrust = state.attackT > 0 ? Math.sin((1 - state.attackT / 0.3) * Math.PI) : 0;
+      var chargeNorm = clamp(state.spearCharge / SPEAR_MAX_CHARGE, 0, 1);
+      var hold = state.spearHolding ? 1 : 0;
+      weapon.position.z += (weaponBase.pz - hold * 0.1 - thrust * 0.52 - weapon.position.z) * 0.35;
+      weapon.position.y += (weaponBase.py + chargeNorm * 0.04 + thrust * 0.08 - weapon.position.y) * 0.3;
+      weapon.rotation.x += (weaponBase.x - hold * 0.08 + thrust * 0.3 - weapon.rotation.x) * 0.3;
+      weapon.rotation.y += (weaponBase.y - weapon.rotation.y) * 0.25;
+      weapon.rotation.z += (weaponBase.z - weapon.rotation.z) * 0.25;
+      if (spearTipMaterial) {
+        spearTipMaterial.emissiveIntensity = 0.7 + chargeNorm * 2.8 + thrust * 2.5;
+      }
+    } else if (state.bowEquipped) {
       state.bowKick = Math.max(0, state.bowKick - dt * 5);
       weapon.position.z += (weaponBase.pz + state.bowKick * 0.12 - weapon.position.z) * 0.3;
       weapon.rotation.z += (weaponBase.z - weapon.rotation.z) * 0.2;
@@ -1168,6 +1374,8 @@
     tmpRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
     var magnitude = Math.sqrt(input.x * input.x + input.y * input.y);
+    var beforeX = player.pos.x;
+    var beforeZ = player.pos.z;
     if (magnitude > 0.08) {
       var driveX = clamp(input.x, -1, 1);
       var driveY = clamp(input.y, -1, 1);
@@ -1183,6 +1391,14 @@
 
     player.pos.x = clamp(player.pos.x, -62, 62);
     player.pos.z = clamp(player.pos.z, -62, 62);
+
+    var movedX = player.pos.x - beforeX;
+    var movedZ = player.pos.z - beforeZ;
+    var moved = Math.sqrt(movedX * movedX + movedZ * movedZ);
+    if (state.spearEquipped && state.spearHolding && moved > 0 && state.spearCharge < SPEAR_MAX_CHARGE) {
+      state.spearCharge = Math.min(SPEAR_MAX_CHARGE, state.spearCharge + moved);
+      updateSpearMeter();
+    }
 
     if (!player.onGround) {
       player.vy -= 15 * dt;
@@ -1332,7 +1548,13 @@
       updateHealth();
       applyLoadout();
       updateCoinHud();
-      setHint(state.bowEquipped ? "Лук · стрелы бесконечны · свайп — обзор" : "Джойстик — движение · свайп — обзор");
+      setHint(
+        state.spearEquipped
+          ? "Копьё · зажми атаку и беги — урон растёт"
+          : state.bowEquipped
+            ? "Лук · стрелы бесконечны · свайп — обзор"
+            : "Джойстик — движение · свайп — обзор"
+      );
       renderer.render(scene, camera);
       state.raf = window.requestAnimationFrame(loop);
     } catch (error) {
@@ -1348,6 +1570,11 @@
     joy.id = null;
     input.x = 0;
     input.y = 0;
+    state.spearHolding = false;
+    state.spearCharge = 0;
+    state.spearCooldown = 0;
+    state.spearPointer = null;
+    updateSpearMeter();
     if (knob) knob.style.transform = "translate(0px, 0px)";
   }
 

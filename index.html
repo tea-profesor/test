@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#05070f">
   <title>Mini Arcade</title>
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -72,6 +72,11 @@
       <path d="M5 4c5.6 2.6 8.2 8.2 8.2 16"/>
       <path d="M5 4l8.2 16"/>
       <path d="M8.2 12H20M20 12l-3-2.2M20 12l-3 2.2"/>
+    </symbol>
+    <symbol id="i-spear" viewBox="0 0 24 24">
+      <path d="M4.5 19.5 15 9"/>
+      <path d="M14 4.5 19.5 10 15 9l-1.5 1.5L10 7l1.5-1.5L14 4.5Z"/>
+      <path d="m5.5 15.5 3 3"/>
     </symbol>
     <symbol id="i-network" viewBox="0 0 24 24">
       <circle cx="6" cy="12" r="2.2"/>
@@ -148,7 +153,7 @@
         <span class="dot"></span>
         <span id="platformLabel">Mini App</span>
         <span class="sep">/</span>
-        <span>v1.1 · стабильный запуск</span>
+        <span>v1.2 · копьё</span>
       </footer>
 
       <button class="menu-music" data-music-toggle aria-label="Включить или выключить музыку" aria-pressed="true">
@@ -195,8 +200,12 @@
           <div class="joystick-knob" id="joystickKnob"></div>
         </div>
         <div class="game-actions">
-          <button class="game-btn game-btn--attack" id="attackBtn" aria-label="Атака"><svg><use href="#i-attack"/></svg></button>
+          <button class="game-btn game-btn--attack" id="attackBtn" aria-label="Атака"><svg><use id="attackIcon" href="#i-attack"/></svg></button>
           <button class="game-btn game-btn--jump" id="jumpBtn" aria-label="Прыжок"><svg><use href="#i-jump"/></svg></button>
+        </div>
+        <div class="spear-meter" id="spearMeter" hidden>
+          <div class="spear-meter-track"><div class="spear-meter-fill" id="spearMeterFill"></div></div>
+          <span id="spearMeterText">Копьё · зажми и беги</span>
         </div>
         <div class="coin-pop" id="coinPop">+100</div>
         <div class="game-flash" id="gameFlash"></div>
@@ -273,6 +282,16 @@
           <p>+100 монет за каждого побеждённого врага. Баланс сохраняется в вашем профиле.</p>
         </div>
         <div class="list-head">Оружие</div>
+        <article class="shop-item shop-item--wide" id="swordItem">
+          <div class="shop-art shop-art--cyan"><svg><use href="#i-attack"/></svg></div>
+          <div class="shop-info">
+            <h3>Меч</h3>
+            <p>Базовое оружие: быстрый удар вблизи.</p>
+            <div class="price">Бесплатно</div>
+            <div class="shop-note is-owned" id="swordHint">В руках</div>
+          </div>
+          <button class="buy-btn weapon-btn" data-weapon="sword">Выбрано</button>
+        </article>
         <article class="shop-item shop-item--wide" id="bowItem">
           <div class="shop-art shop-art--gold"><svg><use href="#i-bow"/></svg></div>
           <div class="shop-info">
@@ -281,12 +300,22 @@
             <div class="price"><svg><use href="#i-coin"/></svg>300</div>
             <div class="shop-note" id="bowHint">Нужно 300 монет</div>
           </div>
-          <button class="buy-btn" id="buyBowBtn" disabled>Купить</button>
+          <button class="buy-btn weapon-btn" data-weapon="bow">Купить</button>
+        </article>
+        <article class="shop-item shop-item--wide" id="spearItem">
+          <div class="shop-art shop-art--steel"><svg><use href="#i-spear"/></svg></div>
+          <div class="shop-info">
+            <h3>Копьё разгона</h3>
+            <p>Зажми атаку и беги: чем дальше пробежишь, тем сильнее удар.</p>
+            <div class="price"><svg><use href="#i-coin"/></svg>500</div>
+            <div class="shop-note" id="spearHint">Нужно 500 монет</div>
+          </div>
+          <button class="buy-btn weapon-btn" data-weapon="spear">Купить</button>
         </article>
         <div class="list-head">Скины</div>
         <div class="skins-grid" id="skinsGrid"></div>
         <button class="action-btn action-btn--ghost" id="resetRunBtn">Начать бой заново</button>
-        <p class="shop-note">Вернёт врагов и босса. Монеты, лук и скины останутся.</p>
+        <p class="shop-note">Вернёт врагов и босса. Монеты, оружие и скины останутся.</p>
       </div>
     </section>
 
@@ -355,11 +384,11 @@
   </div>
 
   <script src="telegram-web-app.js"></script>
-  <script src="store.js?v=11"></script>
+  <script src="store.js?v=12"></script>
   <script src="three.min.js"></script>
-  <script src="mqtt.min.js?v=11"></script>
-  <script src="game.js?v=11"></script>
-  <script src="app.js?v=11"></script>
-  <script src="music.js?v=11"></script>
+  <script src="mqtt.min.js?v=12"></script>
+  <script src="game.js?v=12"></script>
+  <script src="app.js?v=12"></script>
+  <script src="music.js?v=12"></script>
 </body>
 </html>

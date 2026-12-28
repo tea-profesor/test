@@ -326,52 +326,88 @@
 
   function updateShop(snapshot) {
     var balance = $("#shopBalance");
-    var item = $("#bowItem");
-    var button = $("#buyBowBtn");
-    var hint = $("#bowHint");
-
     renderSkins(snapshot);
-
     if (balance) balance.textContent = String(snapshot.coins);
-    if (item) item.classList.toggle("is-owned", snapshot.bow);
 
-    if (button) {
-      button.disabled = snapshot.bow || snapshot.coins < GameStore.BOW_PRICE;
-      button.textContent = snapshot.bow ? "Куплено" : "Купить";
-    }
+    ["sword", "bow", "spear"].forEach(function (id) {
+      var price =
+        id === "sword" ? 0 : id === "bow" ? GameStore.BOW_PRICE : GameStore.SPEAR_PRICE;
+      var owned = id === "sword" || (id === "bow" ? snapshot.bow : snapshot.spear);
+      var equipped = snapshot.weapon === id;
+      var item = $("#" + id + "Item");
+      var hint = $("#" + id + "Hint");
+      var button = $('.weapon-btn[data-weapon="' + id + '"]');
 
-    if (hint) {
-      if (snapshot.bow) {
-        hint.textContent = "В инвентаре · стрелы бесконечны";
+      if (item) {
+        item.classList.toggle("is-owned", owned);
+        item.classList.toggle("is-equipped", equipped);
+      }
+
+      if (button) {
+        button.disabled = equipped || (!owned && snapshot.coins < price);
+        button.textContent = equipped ? "Выбрано" : owned ? "Выбрать" : "Купить";
+      }
+
+      if (!hint) return;
+
+      if (equipped) {
+        hint.textContent =
+          id === "bow"
+            ? "В руках · стрелы бесконечны"
+            : id === "spear"
+              ? "В руках · зажми атаку и беги"
+              : "В руках · базовое оружие";
         hint.className = "shop-note is-owned";
-      } else if (snapshot.coins >= GameStore.BOW_PRICE) {
+      } else if (owned) {
+        hint.textContent = "Куплено · можно выбрать";
+        hint.className = "shop-note is-ready";
+      } else if (snapshot.coins >= price) {
         hint.textContent = "Можно купить";
         hint.className = "shop-note is-ready";
       } else {
-        hint.textContent = "Не хватает " + (GameStore.BOW_PRICE - snapshot.coins) + " монет";
+        hint.textContent = "Не хватает " + (price - snapshot.coins) + " монет";
         hint.className = "shop-note";
       }
-    }
+    });
   }
 
   function setupShop() {
     if (!window.GameStore) return;
 
-    var button = $("#buyBowBtn");
-    if (button) {
+    $all(".weapon-btn").forEach(function (button) {
       button.addEventListener("click", function () {
+        var id = button.getAttribute("data-weapon");
+        var snapshot = window.GameStore.get();
+        var owned =
+          id === "sword" ||
+          (id === "bow" ? snapshot.bow : id === "spear" ? snapshot.spear : false);
+
         haptic("medium");
-        var result = window.GameStore.buyBow();
+
+        if (owned) {
+          var equipped = window.GameStore.equipWeapon(id);
+          if (equipped.ok) {
+            haptic("heavy");
+            notify(id === "bow" ? "Лук выбран" : id === "spear" ? "Копьё выбрано" : "Меч выбран");
+          }
+          return;
+        }
+
+        var result = id === "bow" ? window.GameStore.buyBow() : window.GameStore.buySpear();
         if (result.ok) {
           haptic("heavy");
-          notify("Лук куплен! Стрелы бесконечны.");
+          notify(
+            id === "bow"
+              ? "Лук куплен! Стрелы бесконечны."
+              : "Копьё куплено! Зажми атаку и беги."
+          );
         } else if (result.reason === "coins") {
           notify("Не хватает монет");
         } else {
-          notify("Лук уже куплен");
+          notify("Уже куплено");
         }
       });
-    }
+    });
 
     var grid = $("#skinsGrid");
     if (grid) {
